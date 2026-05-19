@@ -1,0 +1,97 @@
+========================================================================================================================
+Jenkins can do CD, it uses a "Push" method, whereas ArgoCD uses a "Pull" method designed specifically for Kubernetes. This makes ArgoCD much safer, faster, and easier to manage for modern container applications.
+
+Here are the key advantages of ArgoCD over Jenkins for CD:
+
+1. The GitOps Model (Automated Sync)
+Jenkins: You have to tell Jenkins exactly how to deploy using code scripts. If someone changes something manually on the server, Jenkins won’t know.
+ArgoCD: It constantly monitors your Git repository and your live system. If they don't match, ArgoCD automatically fixes the live system to match Git. This is called Self-Healing.
+
+2. "Pull" vs. "Push" SecurityJenkins (Push): 
+Jenkins needs administrative passwords and API keys to log into your cloud servers to push the code. If Jenkins is hacked, your whole cloud infrastructure is exposed.
+ArgoCD (Pull): ArgoCD sits inside your secure server. It simply watches Git and pulls down updates. You never have to share server passwords with outside tools.
+
+3. Built Specifically for KubernetesJenkins: 
+It is a general automation tool. To make it work with Kubernetes, you must install and maintain multiple plugins and write complex shell commands.
+ArgoCD: It was created natively for Kubernetes. It instantly understands Kubernetes concepts like Pods, Services, and Deployments without needing extra plugins.
+
+4. Visual Dashboard for Deployments
+Jenkins: Shows you text-based log files. If a deployment fails, you have to read hundreds of lines of text to find out why.
+ArgoCD: Gives you a highly visual tree diagram of your live application. You can see instantly if a specific container or database failed to start.
+
+========================================================================================================================
+Create Bastion(Use Jenkins Terraform where we have docker k8s installations) and Runner
+
+In Bastion
+
+aws configure
+aws eks update-kubeconfig --region us-east-1 --name roboshop-dev
+kubectl get nodes
+
+# Create namespace for argocd
+kubectl create namespace argocd-1
+
+kubectl apply -n argocd-1 --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+
+# Install Argo CLI
+curl -sSL -o argocd-linux-amd64 https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+sudo install -m 555 argocd-linux-amd64 /usr/local/bin/argocd
+rm argocd-linux-amd64
+kubectl patch svc argocd-server -n argocd-1 -p '{"spec": {"type": "LoadBalancer"}}'
+
+# The following will show LB created
+kubectl get svc -n argocd-1
+
+# To Get the password
+argocd admin initial-password -n argocd-1
+
+# Hit the LB url(https) which you noted from 'get' command
+	userid:admin
+	p/w: abv password
+
+# Create a 'argocd' repo
+# Create a folder 'application'
+# Create 'namespace'
+namespace.yaml
+# Create a folder 'namespaces' under 'argocd' and place your application namespace details in YAMLfile
+roboshop-dev.yaml
+
+push the changes to git
+in Bastion,
+git clone
+cd /argocd/applications
+kubectl apply -f namespace.yaml
+
+Now refresh the LB url(https)
+
+# To change the Sync interval
+kubectl edit configmap argocd-cm -n argocd-1
+	under 'data' add
+		timeout.reconciliation: 30s
+
+
+argocd is git ops tool. we are using argocd to manage eks cluster and recently we started deploying few applications with argocd. 
+in argocd everything is application. it has source, destination and sync policy. 
+when we update source it will automatically sync that to destination
+
+we are managing namespaces, drivers, load balancer controller, etc through argocd. application deployments also through argocd. 
+our CI pipeline updates image versions in helm values file based on environment, our argocd application syncs it automatically
+
+
+===================================
+kubectl delete -f roboshop-app-of-apps.yaml --force
+
+kubectl edit clusterrolebinding argocd-application-controller
+	change namespace to argocd-1
+kubectl edit clusterrolebinding argocd-server
+	change namespace to argocd-1
+cd /argocd/applications
+kubectl delete -f namespace.yaml 
+
+
+kubectl delete namespace argocd --force --grace-period=0
+kubectl api-resources --verbs-list --namespaced -o name | xargs -n 1 kubectl get --ignore-not-found -n argocd
+cd argocd1
+kubectl delete -f roboshop-app-of-apps.yaml
+
+kubectl create namespace argocd-1
